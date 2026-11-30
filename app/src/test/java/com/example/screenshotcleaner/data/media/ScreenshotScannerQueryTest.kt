@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -39,6 +40,33 @@ class ScreenshotScannerQueryTest {
             context,
             Clock.fixed(Instant.parse("2026-10-10T12:00:00Z"), ZoneOffset.UTC)
         )
+    }
+
+    @Test
+    fun equalTimestampsUseMediaIdOrderWhileOlderScreenshotsStayFirst() {
+        SQLiteDatabase.create(null).use { database ->
+            database.execSQL(
+                """CREATE TABLE images (
+                    _id INTEGER, _display_name TEXT, date_added INTEGER, date_modified INTEGER,
+                    relative_path TEXT, bucket_display_name TEXT,
+                    is_pending INTEGER DEFAULT 0, is_trashed INTEGER DEFAULT 0
+                )"""
+            )
+            // Deliberately insert tied timestamps out of ID order and a newer image first.
+            listOf(5L to 2L, 42L to 1L, 7L to 1L).forEach { (id, added) ->
+                database.insertOrThrow("images", null, ContentValues().apply {
+                    put("_id", id)
+                    put("_display_name", "Screenshot_$id.png")
+                    put("date_added", added)
+                    put("date_modified", added)
+                })
+            }
+            provider.database = database
+
+            repeat(2) {
+                assertEquals(listOf(7L, 42L, 5L), scanner.findOldScreenshots(30).map { it.id })
+            }
+        }
     }
 
     @Test
@@ -132,6 +160,7 @@ class ScreenshotScannerQueryTest {
 }
 
 private class QueryResultProvider : ContentProvider() {
+    var database: SQLiteDatabase? = null
     var result: Cursor? = null
     var requestedProjection: Array<out String>? = null
 
@@ -145,6 +174,9 @@ private class QueryResultProvider : ContentProvider() {
         sortOrder: String?
     ): Cursor? {
         requestedProjection = projection
+        database?.let {
+            return it.query("images", projection, selection, selectionArgs, null, null, sortOrder)
+        }
         return result
     }
 

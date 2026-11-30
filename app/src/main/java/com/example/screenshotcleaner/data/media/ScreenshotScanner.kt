@@ -22,7 +22,8 @@ class ScreenshotScanner(
 
         val selection = screenshotSelection(sdkInt)
         val selectionArgs = arrayOf(cutoffSeconds.toString())
-        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} ASC"
+        // Screenshots imported together can share a timestamp. Keep their review order stable.
+        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} ASC, ${MediaStore.Images.Media._ID} ASC"
 
         return context.contentResolver.query(
             collection,
